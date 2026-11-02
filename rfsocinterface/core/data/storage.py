@@ -489,6 +489,13 @@ class ProcessedData(NewDataStorage):
         return self['vdsets/data_freq_diss']
 
     @property
+    def sweep_data_I(self) -> h5py.Dataset:
+        return self['vdsets/sweep_I']
+
+    @property
+    def sweep_data_Q(self) -> h5py.Dataset:
+        return self['vdsets/sweep_Q']
+    @property
     def data_mK(self) -> h5py.Dataset:
         return self['vdsets/data_mK']
 

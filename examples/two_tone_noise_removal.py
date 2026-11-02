@@ -21,23 +21,65 @@ def plot_gain_phase_psd(axes, z, fs, carrier, nperseg, label=None, **kw):
         ax.semilogx(f, S, label=f'{label}: {name}' if label else None, **kw)
 
 
-def noise_removal_two_tone(I_on, Q_on, I_off, Q_off, fs, lp_freq,
-                           nperseg=None, return_coeffs=False, plot=True):
-    z_on = np.asarray(I_on) + 1j * np.asarray(Q_on)
-    z_off = np.asarray(I_off) + 1j * np.asarray(Q_off)
+def to_gain_phase(z):
+    """Complex IQ -> (gain, unwrapped phase in rad)."""
+    return np.abs(z), np.unwrap(np.angle(z))
 
-    gain_on, phase_on = to_gain_phase(z_on)
-    data = np.array([gain_on - gain_on.mean(), phase_on - phase_on.mean()])
-    gain_off, phase_off = to_gain_phase(z_off)
-    template = np.array([gain_off - gain_off.mean(), phase_off - phase_off.mean()])
 
+def psd_db(x, fs, scale=1.0, nperseg=None):
+    """Welch PSD in dB (DC bin dropped for log axes). welch detrends the mean."""
+    nperseg = nperseg or len(x) // 10
+    f, S = sig.welch(x / scale, fs=fs, window='hann', nperseg=nperseg)
+    return f[1:], 10 * np.log10(S[1:])
+def lowpass(x, fs, cutoff, order=4):
+    """Zero-phase Butterworth lowpass (mean removed first to avoid edge transients)."""
+    sos = sig.butter(order, cutoff, btype='low', fs=fs, output='sos')
+    return sig.sosfiltfilt(sos, x - x.mean())
+
+
+def _plot_timestreams(data, clean, template, names, units, fs, lp_freq):
+    """
+    Overlay on-res and off-res (template) time streams, before and after cleaning.
+    data, clean, template: (2, n_samples), mean-subtracted. Streams are lowpassed
+    at lp_freq (or just mean-subtracted if lp_freq is at or above Nyquist).
+    """
+    cutoff = lp_freq if lp_freq < fs / 2 else None
+    lp = (lambda x: x - x.mean()) if cutoff is None else (lambda x: lowpass(x, fs, cutoff))
+    t = np.arange(data.shape[-1]) / fs
+
+    fig, axes = plt.subplots(2, 2, figsize=(14, 7), sharex=True, sharey='row')
+    for c, (title, on_data) in enumerate((('Before cleaning', data), ('After cleaning', clean))):
+        for r in range(2):
+            ax = axes[r, c]
+            ax.plot(t, lp(template[r]), color='tab:orange', lw=1, alpha=0.8, label='Off-res (template)')
+            ax.plot(t, lp(on_data[r]), color='tab:blue', lw=1, alpha=0.8, label='On-res')
+            ax.set_title(f'{names[r]}: {title}')
+            ax.grid(True, alpha=0.3)
+            if r == 1:
+                ax.set_xlabel('Time [s]')
+            if c == 0:
+                ax.set_ylabel(units[r])
+    axes[0, 0].legend(loc='upper right')
+    note = f'lowpassed at {cutoff:g} Hz' if cutoff is not None else 'mean-subtracted'
+    fig.suptitle(f'Time streams ({note})')
+    fig.tight_layout()
+    plt.show()
+def remove_common_noise(data, template, fs, lp_freq, nperseg=None):
+    """
+    Core cleaning step, independent of units/basis.
+
+    data, template: (2, n_samples) mean-subtracted arrays (two channels each).
+    Fits data ≈ H * template per channel and subtracts it below lp_freq.
+
+    Returns clean (2, n_samples), f_coarse, H_coarse (2, n_coarse).
+    """
     N = data.shape[-1]
-    nperseg = nperseg or N//10
+    nperseg = nperseg or N // 10
     freqs_full = np.fft.rfftfreq(N, 1 / fs)
 
     clean = np.zeros_like(data)
     H_coarse = []
-    for r in range(2):                                  # 0 = gain, 1 = phase
+    for r in range(2):
         f_coarse, Pxx = sig.welch(template[r], fs=fs, window='hann', nperseg=nperseg)
         _, Pxy = sig.csd(template[r], data[r], fs=fs, window='hann', nperseg=nperseg)
         H = Pxy / Pxx                                   # data ≈ H * template
@@ -49,29 +91,91 @@ def noise_removal_two_tone(I_on, Q_on, I_off, Q_off, fs, lp_freq,
         H_full[freqs_full > lp_freq] = 0
         clean[r] = data[r] - np.fft.irfft(H_full * np.fft.rfft(template[r]), n=N)
 
+    return clean, f_coarse, np.array(H_coarse)
+
+
+def _plot_before_after(chans_before, chans_after, names, fs, scales, nperseg,
+                       lp_freq, ylabel, ylim, freq_diss = False):
+    """Overlay before/after PSDs of two channels on a single axis."""
+    fig, ax = plt.subplots(figsize=(12, 4.5))
+    for chans, tag, kw in ((chans_before, 'Before', dict(alpha=0.5)),
+                           (chans_after, 'After', {})):
+        for x, name, s in zip(chans, names, scales):
+            if freq_diss:
+               if nperseg is None:
+                   nperseg = len(x) // 10
+               f, S = sig.welch(x / s, fs=fs, window='hann', nperseg=nperseg)
+               ax.loglog(f[1:], S[1:], label=f'{tag}: {name}', **kw)
+            else:
+                f, S = psd_db(x, fs, s, nperseg)
+                ax.semilogx(f, S, label=f'{tag}: {name}', **kw)
+    ax.axvline(lp_freq, color='k', ls=':', alpha=0.4, label='lp_freq')
+    ax.set(xlabel='Frequency [Hz]', ylabel=ylabel)
+    if ylim is not None:
+        ax.set_ylim(ylim)
+    ax.grid(True, which='both', alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
+    plt.show()
+
+def noise_removal_two_tone(I_on, Q_on, I_off, Q_off, fs, lp_freq,
+                           nperseg=None, return_coeffs=False, plot=True,
+                           plot_timestreams=True, ylim=(-110, -40)):
+    """Input I/Q, cleaned in gain/phase. Returns cleaned I, Q. PSDs in dBc/Hz."""
+    z_on = np.asarray(I_on) + 1j * np.asarray(Q_on)
+    z_off = np.asarray(I_off) + 1j * np.asarray(Q_off)
+
+    gain_on, phase_on = to_gain_phase(z_on)
+    gain_off, phase_off = to_gain_phase(z_off)
+    data = np.array([gain_on - gain_on.mean(), phase_on - phase_on.mean()])
+    template = np.array([gain_off - gain_off.mean(), phase_off - phase_off.mean()])
+
+    clean, f_coarse, H = remove_common_noise(data, template, fs, lp_freq, nperseg)
+
     # gain/phase -> IQ, restoring the on-res operating point
     z_out = (clean[0] + gain_on.mean()) * np.exp(1j * (clean[1] + phase_on.mean()))
 
     if plot:
-        fig, ax = plt.subplots(figsize=(12, 4.5))
-        plot_gain_phase_psd((ax, ax), z_on, fs, gain_on.mean(), nperseg=nperseg, label='Before', alpha=0.5)
-        plot_gain_phase_psd((ax, ax), z_out, fs, gain_on.mean(), nperseg=nperseg, label='After')
-        ax.axvline(lp_freq, color='k', ls=':', alpha=0.4, label='lp_freq')
-        ax.set(xlabel='Frequency [Hz]', ylabel='Noise [dBc/Hz]', ylim=(-110, -40))
-        ax.grid(True, which='both', alpha=0.3)
-        ax.legend()
-        fig.tight_layout()
-        plt.show()
+        carrier = gain_on.mean()
+        _plot_before_after(to_gain_phase(z_on), to_gain_phase(z_out), ('Gain', 'Phase'),
+                           fs, (carrier, 1.0), nperseg, lp_freq, 'Noise [dBc/Hz]', ylim)
+        if plot_timestreams:
+            _plot_timestreams(data, clean, template, ('Gain', 'Phase'),
+                              ('Gain [ADC units]', 'Phase [rad]'), fs, lp_freq)
 
     if return_coeffs:
-        return z_out.real, z_out.imag, f_coarse, np.array(H_coarse)
+        return z_out.real, z_out.imag, f_coarse, H
     return z_out.real, z_out.imag
-def lowpass(x, fs, cutoff, order=4):
-    """Zero-phase Butterworth lowpass (mean removed first to avoid edge transients)."""
-    sos = sig.butter(order, cutoff, btype='low', fs=fs, output='sos')
-    return sig.sosfiltfilt(sos, x - x.mean())
 
 
+def noise_removal_two_tone_freq_diss(freq_on, diss_on, freq_off, diss_off,f0, fs, lp_freq,
+                                     nperseg=None, return_coeffs=False, plot=True,
+                                     plot_timestreams=True, ylim=None):
+    """
+    Input and output in frequency/dissipation units (e.g. Hz), cleaned directly
+    in that basis. Returns cleaned freq, diss. PSDs in dB(Hz^2/Hz).
+    """
+    on = np.array([freq_on, diss_on], dtype=float)
+    off = np.array([freq_off, diss_off], dtype=float)
+    on_means = on.mean(axis=-1, keepdims=True)
+    data = sig.detrend(on, axis = -1, type = 'linear')
+    template =  sig.detrend(off, axis = -1, type = 'linear')
+
+    clean, f_coarse, H = remove_common_noise(data, template, fs, lp_freq, nperseg)
+    out = clean + on_means                              # restore on-res operating point
+
+    if plot:
+        ylabel, units = 'Noise [dB (df/f)$^2$/Hz]', ('df/f', 'dissipation / f')
+
+        _plot_before_after(on, out, ('df/f', 'diss/f') if f0 else ('Freq', 'Diss'),
+                           fs, (f0, f0), nperseg, lp_freq, ylabel, ylim, freq_diss=True)
+        if plot_timestreams:
+            _plot_timestreams(data, clean, template, ('Freq', 'Diss'),
+                              ('Freq [data units]', 'Diss [data units]'), fs, lp_freq)
+
+    if return_coeffs:
+        return out[0], out[1], f_coarse, H
+    return out[0], out[1]
 def _scan_setup(n_tones, on_tone, tones, tone_freqs, freq_label, abs_diff, fmt):
     """Shared bookkeeping: which tones, their separations, labels, order and colors."""
     tones = [t for t in range(n_tones) if t != on_tone] if tones is None else list(tones)
@@ -160,7 +264,7 @@ def plot_template_scan(dataIQ, fs, lp_freq, nperseg=None,
 
 def plot_template_correlation(dataIQ, fs, tones=None, on_tone=0,
                               tone_freqs=None, freq_label='Hz', abs_diff=False,
-                              fmt='{:+.3g}', lowpass_freq=None):
+                              fmt='{:+.3g}', lp_freq=None):
     """
     Plot the correlation coefficient between the gain/phase time streams of
     `on_tone` and each other tone versus frequency separation.
@@ -174,21 +278,20 @@ def plot_template_correlation(dataIQ, fs, tones=None, on_tone=0,
     (in the same order as `tones`).
     """
     dataIQ = np.asarray(dataIQ)
-    if lowpass_freq is not None and lowpass_freq >= fs / 2:
-        raise ValueError(f'lowpass_freq ({lowpass_freq} Hz) must be below Nyquist ({fs/2} Hz)')
+    
     s = _scan_setup(dataIQ.shape[1], on_tone, tones, tone_freqs, freq_label, abs_diff, fmt)
 
     def gain_phase(t):
         g, p = to_gain_phase(dataIQ[0, t] + 1j * dataIQ[1, t])
-        if lowpass_freq is not None:
-            g, p = lowpass(g, fs, lowpass_freq), lowpass(p, fs, lowpass_freq)
+        if lp_freq is not None:
+            g, p = lowpass(g, fs, lp_freq), lowpass(p, fs, lp_freq)
         return g, p
 
     g_on, p_on = gain_phase(on_tone)
     corr = np.array([[np.corrcoef(g_on, g)[0, 1], np.corrcoef(p_on, p)[0, 1]]
                      for g, p in map(gain_phase, s['tones'])])      # (n_templates, 2)
 
-    filt_note = 'unfiltered' if lowpass_freq is None else f'lowpassed at {lowpass_freq:g} Hz'
+    filt_note = 'unfiltered' if lp_freq is None else f'lowpassed at {lp_freq:g} Hz'
     fig, axes = plt.subplots(1, 2, figsize=(15, 4), sharex=True, sharey=True)
     for ax, c, name in zip(axes, corr.T, ('Gain', 'Phase')):
         ax.semilogx(s['values'][s['order']], c[s['order']], '-', color='gray', lw=0.8, alpha=0.5)
