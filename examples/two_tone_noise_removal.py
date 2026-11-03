@@ -127,25 +127,27 @@ def noise_removal_two_tone(I_on, Q_on, I_off, Q_off, fs, lp_freq,
 
     gain_on, phase_on = to_gain_phase(z_on)
     gain_off, phase_off = to_gain_phase(z_off)
-    data = np.array([gain_on - gain_on.mean(), phase_on - phase_on.mean()])
-    template = np.array([gain_off - gain_off.mean(), phase_off - phase_off.mean()])
+    on = np.array([gain_on, phase_on], dtype=float)
+    on_means = on.mean(axis=-1, keepdims=True)
+
+    off = np.array([gain_off, phase_off], dtype=float)
+    data = sig.detrend(on, axis = -1, type = 'linear')
+    template =  sig.detrend(off, axis = -1, type = 'linear')
 
     clean, f_coarse, H = remove_common_noise(data, template, fs, lp_freq, nperseg)
-
-    # gain/phase -> IQ, restoring the on-res operating point
-    z_out = (clean[0] + gain_on.mean()) * np.exp(1j * (clean[1] + phase_on.mean()))
+    out = clean + on_means                              # restore on-res operating
 
     if plot:
         carrier = gain_on.mean()
-        _plot_before_after(to_gain_phase(z_on), to_gain_phase(z_out), ('Gain', 'Phase'),
+        _plot_before_after(on, out, ('Gain', 'Phase'),
                            fs, (carrier, 1.0), nperseg, lp_freq, 'Noise [dBc/Hz]', ylim)
         if plot_timestreams:
             _plot_timestreams(data, clean, template, ('Gain', 'Phase'),
                               ('Gain [ADC units]', 'Phase [rad]'), fs, lp_freq)
 
     if return_coeffs:
-        return z_out.real, z_out.imag, f_coarse, H
-    return z_out.real, z_out.imag
+        return out[0]*np.cos(out[1]), out[0]*np.sin(out[1]), f_coarse, H
+    return out[0]*np.cos(out[1]), out[0]*np.sin(out[1])
 
 
 def noise_removal_two_tone_freq_diss(freq_on, diss_on, freq_off, diss_off,f0, fs, lp_freq,

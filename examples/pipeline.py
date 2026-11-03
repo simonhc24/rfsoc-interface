@@ -50,7 +50,7 @@ if __name__ == '__main__':
     psd_plotter = PlotPSD(
         PsdBasis.GAIN_PHASE,
         PsdBasis.FREQ_DISS,
-        show=True,
+        show=False,
     )
     bin_tod_to_map = BinTODIntoMap(
         hp_filter_freq=hp_filter_freq,
@@ -93,8 +93,8 @@ if __name__ == '__main__':
     ])
 
 
-    date = '20261028'
-    setnums = np.array([ 1003])#, 1005, 1006, 1007, 1008, 1009, 1010])
+    date = '20261103'
+    setnums = np.array([ 1002])#, 1005, 1006, 1007, 1008, 1009, 1010])
 
     psd_fd_obj_list = []
 
@@ -113,16 +113,14 @@ if __name__ == '__main__':
         psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
 
     psd_fd_avg = np.mean(np.array(psd_fd_obj_list), axis=0)
-    clean_I, clean_Q = noise_removal_two_tone(pdata.data_IQ[0, 3], pdata.data_IQ[1, 3], pdata.data_IQ[0, 2], pdata.data_IQ[1, 2], fs = 488.24, lp_freq = 488.24, plot = False)
-    clean_I_2, clean_Q_2 = noise_removal_two_tone(pdata.data_IQ[0, 4], pdata.data_IQ[1, 4], pdata.data_IQ[0, 5], pdata.data_IQ[1, 5], fs = 488.24, lp_freq = 488.24, plot = False)
+    noise_removal_two_tone(pdata.data_IQ[0, 2], pdata.data_IQ[1, 2], pdata.data_IQ[0, 1], pdata.data_IQ[1, 1], fs = 488.24, lp_freq = 1, plot = True)
+    clean_I, clean_Q = noise_removal_two_tone(pdata.data_IQ[0, 0], pdata.data_IQ[1, 0], pdata.data_IQ[0, 1], pdata.data_IQ[1, 1], fs = 488.24, lp_freq = 1, plot = True)
+    clean_I_2, clean_Q_2 = noise_removal_two_tone(pdata.data_IQ[0, -1], pdata.data_IQ[1, -1], pdata.data_IQ[0, -2], pdata.data_IQ[1, -2], fs = 488.24, lp_freq = 1, plot = True)
 
-    IQ_to_fd_angle = pdata.IQ_to_freq_diss_angle[3]
-    clean_fd = (clean_I + 1j*clean_Q)*np.exp(1j*(IQ_to_fd_angle + np.pi/2))/(pdata.adc_units_to_hz[3])
-    off_fd = (clean_I_2 + 1j*clean_Q_2) * np.exp(1j*(pdata.IQ_to_freq_diss_angle[4] ))/(pdata.adc_units_to_hz[4])
+    IQ_to_fd_angle = pdata.IQ_to_freq_diss_angle[0]
+    clean_fd = (clean_I + 1j*clean_Q)*np.exp(-1j*(IQ_to_fd_angle))/(pdata.adc_units_to_hz[0])
+    off_fd = (clean_I_2 + 1j*clean_Q_2) * np.exp(-1j*(pdata.IQ_to_freq_diss_angle[-1] ))/(pdata.adc_units_to_hz[-1])
     noise_removal_two_tone_freq_diss(np.real(clean_fd), np.imag(clean_fd),np.real(off_fd), np.imag(off_fd),f0 = pdata.detector_f()[-1], fs = 488.24, lp_freq = 1, nperseg=len(clean_fd)//10)
-
-    plot_template_scan(pdata.data_IQ, 488.244,488.244, len(pdata.data_IQ[0,0])//10, tones=None, on_tone=3, tone_freqs=pdata.baseband_freqs-pdata.baseband_freqs[3], abs_diff=True)
-    plot_template_correlation(pdata.data_IQ, 488.244, tones=None, on_tone=0, tone_freqs=pdata.baseband_freqs-pdata.baseband_freqs[0], abs_diff=True, lp_freq = 1)
-
-    #plot_correlated_timestreams(pdata.data_freq_diss[0, 0, :], pdata.data_freq_diss[1, 0, :], pdata.data_freq_diss[0, -1, :], pdata.data_freq_diss[1, -1, :],  lp_freq = 1,fs = 488.244,)
+    noise_removal_two_tone_freq_diss(np.real(off_fd), np.imag(off_fd),np.real(clean_fd), np.imag(clean_fd),f0 = pdata.detector_f()[-1], fs = 488.24, lp_freq = 1, nperseg=len(clean_fd)//10)
+    plot_correlated_timestreams(clean_I,clean_Q, clean_I_2, clean_Q_2, pdata.sweep_data_I[0], pdata.sweep_data_Q[0], pdata.sweep_data_I[1], pdata.sweep_data_Q[1], lp_freq = 1,fs = 488.244)
     
