@@ -76,12 +76,13 @@ if __name__ == '__main__':
     plot_beammap = PlotBeamMap()
 
     pipeline = Pipeline([
+        cosmic_ray_removal,
         #noise_removal_offres,
         #noise_removal_onres,
         #noise_removal,
-        compute_psd,
-        psd_plotter,
-        #hp_filter,
+        #compute_psd,
+        #psd_plotter,
+        hp_filter,
         #lp_filter,
         #clean_tod,
         #bin_tod_to_map,
@@ -93,8 +94,8 @@ if __name__ == '__main__':
     ])
 
 
-    date = '20261103'
-    setnums = np.array([ 1002])#, 1005, 1006, 1007, 1008, 1009, 1010])
+    date = '20261106'
+    setnums = np.array([ 1009])#, 1005, 1006, 1007, 1008, 1009, 1010])
 
     psd_fd_obj_list = []
 
@@ -109,18 +110,100 @@ if __name__ == '__main__':
         # I'll fix this at some point so that the error is handled more gracefully
         # pdata = pipeline.from_consolidated_data(date, setnum)
         pdata = pipeline.from_tod(date, setnum)
-        psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
-        psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
+        #psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
+        #psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
 
-    psd_fd_avg = np.mean(np.array(psd_fd_obj_list), axis=0)
-    noise_removal_two_tone(pdata.data_IQ[0, 2], pdata.data_IQ[1, 2], pdata.data_IQ[0, 1], pdata.data_IQ[1, 1], fs = 488.24, lp_freq = 1, plot = True)
-    clean_I, clean_Q = noise_removal_two_tone(pdata.data_IQ[0, 0], pdata.data_IQ[1, 0], pdata.data_IQ[0, 1], pdata.data_IQ[1, 1], fs = 488.24, lp_freq = 1, plot = True)
-    clean_I_2, clean_Q_2 = noise_removal_two_tone(pdata.data_IQ[0, -1], pdata.data_IQ[1, -1], pdata.data_IQ[0, -2], pdata.data_IQ[1, -2], fs = 488.24, lp_freq = 1, plot = True)
+    onres_ind = np.asarray(pdata.onres_ind)
+    offres_ind = np.asarray(pdata.offres_ind)
 
-    IQ_to_fd_angle = pdata.IQ_to_freq_diss_angle[0]
-    clean_fd = (clean_I + 1j*clean_Q)*np.exp(-1j*(IQ_to_fd_angle))/(pdata.adc_units_to_hz[0])
-    off_fd = (clean_I_2 + 1j*clean_Q_2) * np.exp(-1j*(pdata.IQ_to_freq_diss_angle[-1] ))/(pdata.adc_units_to_hz[-1])
-    noise_removal_two_tone_freq_diss(np.real(clean_fd), np.imag(clean_fd),np.real(off_fd), np.imag(off_fd),f0 = pdata.detector_f()[-1], fs = 488.24, lp_freq = 1, nperseg=len(clean_fd)//10)
-    noise_removal_two_tone_freq_diss(np.real(off_fd), np.imag(off_fd),np.real(clean_fd), np.imag(clean_fd),f0 = pdata.detector_f()[-1], fs = 488.24, lp_freq = 1, nperseg=len(clean_fd)//10)
-    plot_correlated_timestreams(clean_I,clean_Q, clean_I_2, clean_Q_2, pdata.sweep_data_I[0], pdata.sweep_data_Q[0], pdata.sweep_data_I[1], pdata.sweep_data_Q[1], lp_freq = 1,fs = 488.244)
+    #psd_fd_avg = np.mean(np.array(psd_fd_obj_list), axis=0)
+    onres_ind_1 = 0
+    onres_ind_2 = -1
+    # Find the closest off-resonance index to each on-resonance index
+    off_ind_1 = np.argmin(np.abs(offres_ind - onres_ind[onres_ind_1]))
+    off_ind_2 = np.argmin(np.abs(offres_ind - onres_ind[onres_ind_2]))
+    if off_ind_1 == off_ind_2:
+        off_ind_2 = off_ind_2+1
+
+    off_ind_1 = offres_ind[off_ind_1]
+    off_ind_2 = offres_ind[off_ind_2]
+    print(off_ind_1, off_ind_2)
+
+    noise_removal_two_tone(
+        pdata.data_IQ[0, off_ind_1],
+        pdata.data_IQ[1, off_ind_1], 
+        pdata.data_IQ[0, off_ind_2],
+        pdata.data_IQ[1, off_ind_2],  
+        fs=488.24,
+        lp_freq=488.24,
+        plot=True
+        )
+    # Clean first on-resonance timestream using its nearest off-resonance
+    clean_I, clean_Q = noise_removal_two_tone(
+        pdata.data_IQ[0, onres_ind[onres_ind_1]],
+        pdata.data_IQ[1, onres_ind[onres_ind_1]],
+        pdata.data_IQ[0, off_ind_1],
+        pdata.data_IQ[1, off_ind_1],
+        fs=488.24,
+        lp_freq=488.24,
+        plot=True
+    )
+
+    # Clean second on-resonance timestream using its nearest off-resonance
+    clean_I_2, clean_Q_2 = noise_removal_two_tone(
+        pdata.data_IQ[0, onres_ind[onres_ind_2]],
+        pdata.data_IQ[1, onres_ind[onres_ind_2]],
+        pdata.data_IQ[0, off_ind_2],
+        pdata.data_IQ[1, off_ind_2],
+        fs=488.24,
+        lp_freq=488.24,
+        plot=True
+    )
+
+    # Convert to frequency dissipation
+    IQ_to_fd_angle = pdata.IQ_to_freq_diss_angle
+
+    clean_fd = (
+        (clean_I + 1j * clean_Q)
+        * np.exp(1j * IQ_to_fd_angle[onres_ind[onres_ind_1]])
+        / pdata.adc_units_to_hz[onres_ind[onres_ind_1]]
+    )
+
+    off_fd = (
+        (clean_I_2 + 1j * clean_Q_2)
+        * np.exp(1j * IQ_to_fd_angle[onres_ind[onres_ind_2]])
+        / pdata.adc_units_to_hz[onres_ind[onres_ind_2]]
+    )
+
+    # Frequency dissipation noise removal
+    noise_removal_two_tone_freq_diss(
+        np.real(clean_fd), np.imag(clean_fd),
+        np.real(off_fd), np.imag(off_fd),
+        f0=pdata.detector_f()[onres_ind[onres_ind_1]],
+        fs=488.24,
+        lp_freq=488.24,
+        nperseg=len(clean_fd)//10
+    )
+
+    noise_removal_two_tone_freq_diss(
+        np.real(off_fd), np.imag(off_fd),
+        np.real(clean_fd), np.imag(clean_fd),
+        f0=pdata.detector_f()[onres_ind[onres_ind_1]],
+        fs=488.24,
+        lp_freq=488.24,
+        nperseg=len(clean_fd)//10
+    )
+
+    # Plot correlated timestreams
+    plot_correlated_timestreams(
+        clean_I, clean_Q,
+        clean_I_2, clean_Q_2,
+        pdata.sweep_data_I[onres_ind[0]],
+        pdata.sweep_data_Q[onres_ind[0]],
+        pdata.sweep_data_I[onres_ind[1]],
+        pdata.sweep_data_Q[onres_ind[1]],
+        lp_freq=100,
+        fs=488.244
+    )
+
     

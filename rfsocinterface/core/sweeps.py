@@ -69,40 +69,36 @@ NEW_LO_SWEEP_FORMAT_DATE = '20260612'  # For backwards compatibility
 
 CompositeSweepDataType = TypeVar('CompositeSweepDataType', bound='CompositeSweepData')
 
-def simple_derivative_fits(df: npt.NDArray, freq: npt.NDArray, tone_list: npt.NDArray, s21: npt.NDArray):
+def simple_derivative_fits(df: npt.NDArray ,freq: npt.NDArray, tone_list: npt.NDArray, I:npt.NDArray, Q:npt.NDArray):
 
-    #set up some preliminary values that we'll need
+    # Set up preliminary values
     n_freq = np.size(freq)
     old_tone_freq = tone_list
-    center_ind = np.argwhere(abs(freq - old_tone_freq) == min(abs(freq - old_tone_freq))).flatten()[0]
 
-    #smooth the data
-    x = s21
-    s21 = savgol_filter(s21, 7, 3, mode='mirror')
+    center_ind = np.argmin(abs(freq - old_tone_freq))
 
-    #search for local minima
-    if s21[center_ind] != min(s21):
-       keepgoing = True
-       while keepgoing:
-            lo_ind = int(max(center_ind-1,0))
-            hi_ind = int(min(center_ind+2,n_freq))
-            # min_ind = np.argwhere(s21[lo_ind:hi_ind] == min(s21[lo_ind:hi_ind])).flatten()[0]
-            min_ind = np.argmin(s21[lo_ind:hi_ind])
-            if min_ind == (center_ind - lo_ind):
-                keepgoing = False
-            else:
-                center_ind = lo_ind + min_ind
+    # Smooth the IQ data
+    I = savgol_filter(I, 7, 3, mode='mirror')
+    Q = savgol_filter(Q, 7, 3, mode='mirror')
 
+    # Calculate IQ magnitude squared
+    IQ_mag_sq = I**2 + Q**2
 
-    f0 = freq[center_ind]
-    
+    # Calculate derivative with respect to frequency
+    dIQ_df = np.gradient(IQ_mag_sq, freq)
+
+    # Find maximum derivative
+    max_ind = np.argmax(abs(dIQ_df))
+
+    f0 = freq[max_ind]
+
     return f0, 0, 0
 
    
 
 
-def fit_resonance(df: npt.NDArray, freq: npt.NDArray, tone_list: npt.NDArray, s21: npt.NDArray, scraps_fit = False):
-    fit_f0 = simple_derivative_fits(df, freq, tone_list, s21)
+def fit_resonance(df: npt.NDArray, freq: npt.NDArray, tone_list: npt.NDArray, I: npt.NDArray, Q: npt.NDArray, scraps_fit = False):
+    fit_f0 = simple_derivative_fits(df, freq, tone_list, I, Q)
     fit_qi = 0.0
     fit_qc = 0.0
     return fit_f0, fit_qc, fit_qi
@@ -659,9 +655,10 @@ class LoSweepData:
             results = executor.map(
                 simple_derivative_fits,
                 (self.df for _ in range(self.n_tones)),
-                self.freq[:, :],
-                self.detector_f[:],
-                self.s21[:, :],
+                self.freq[self.onres_ind, :],
+                self.detector_f[self.onres_ind],
+                self.data_I[self.onres_ind, :],
+                self.data_Q[self.onres_ind, :]
 
             )
 
@@ -669,9 +666,9 @@ class LoSweepData:
                 if self._fit_canceled:
                     return
 
-                self.fit_f0[i] = fit_f0
-                self.fit_qi[i] = fit_qi
-                self.fit_qc[i] = fit_qc
+                self.fit_f0[self.onres_ind[i]] = fit_f0
+                self.fit_qi[self.onres_ind[i]] = fit_qi
+                self.fit_qc[self.onres_ind[i]] = fit_qc
 
                 if callback is not None:
                     callback()
@@ -961,7 +958,7 @@ class LoSweepData:
     def load_most_recent(
         cls,
         tile_name: str,
-        high_res: bool=False,
+        high_res: bool=True,
         date: str='today',
         data_dir: str=DEFAULT_DATA_DIRECTORY,
     ) -> LoSweepData | None:

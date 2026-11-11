@@ -737,28 +737,72 @@ def plot_resonator_report(
     )
     return figs
 
-def plot_correlated_timestreams(data_freq_1, data_diss_1, data_freq_2, data_diss_2, sweep_data_I_1, sweep_data_Q_1, sweep_data_I_2, sweep_data_Q_2, lp_freq=0.5, fs=244):
-    butter_lowpass_filter = lambda data, cutoff, fs: signal.filtfilt(*signal.butter(4, cutoff / (0.5 * fs), btype='low'), data, axis=-1)
+def plot_correlated_timestreams(data_freq_1, data_diss_1,
+                                data_freq_2, data_diss_2,
+                                sweep_data_I_1, sweep_data_Q_1,
+                                sweep_data_I_2, sweep_data_Q_2,
+                                lp_freq=0.5, fs=244):
+
+    butter_lowpass_filter = lambda data, cutoff, fs: signal.filtfilt(
+        *signal.butter(4, cutoff / (0.5 * fs), btype='low'),
+        data, axis=-1
+    )
 
     data_freq_1_lp = butter_lowpass_filter(data_freq_1, lp_freq, fs)
     data_diss_1_lp = butter_lowpass_filter(data_diss_1, lp_freq, fs)
     data_freq_2_lp = butter_lowpass_filter(data_freq_2, lp_freq, fs)
     data_diss_2_lp = butter_lowpass_filter(data_diss_2, lp_freq, fs)
-    fig, ax = plt.subplots(1, 2, figsize=(8, 6))
 
-    ax[0].scatter(data_freq_1_lp, data_diss_1_lp, label='Resonator 1', alpha=0.5)
-    ax[0].scatter(sweep_data_I_1, sweep_data_Q_1)
-    ax[1].scatter(data_freq_2_lp, data_diss_2_lp, label='Resonator 2', alpha=0.5)
-    ax[1].scatter(sweep_data_I_2, sweep_data_Q_2)
-    ax[0].set_xlabel('Frequency (Hz)')
-    ax[0].set_ylabel('Dissipation (Hz)')
-    ax[1].set_xlabel('Frequency (Hz)')
-    ax[1].set_ylabel('Dissipation (Hz)')
-    ax[0].set_title('Correlated Timestreams')
-    ax[1].set_title('Correlated Timestreams')
-    ax[0].legend()
-    ax[1].legend()
+    fig, ax = plt.subplots(1, 2, figsize=(12, 6))
+
+    # Color progression along timestream
+    t1 = np.linspace(0, 1, len(data_freq_1_lp))
+    t2 = np.linspace(0, 1, len(data_freq_2_lp))
+
+    # Resonator 1
+    sc1 = ax[0].scatter(
+        data_freq_1_lp, data_diss_1_lp,
+        c=t1, cmap='viridis',
+        label='Timestream',
+        alpha=0.7, s=8
+    )
+
+    ax[0].plot(
+        sweep_data_I_1, sweep_data_Q_1,
+        '-o', color='orange', label='Sweep'
+    )
+
+    # Resonator 2
+    sc2 = ax[1].scatter(
+        data_freq_2_lp, data_diss_2_lp,
+        c=t2, cmap='viridis',
+        label='Timestream',
+        alpha=0.7, s=8
+    )
+
+    ax[1].plot(
+        sweep_data_I_2, sweep_data_Q_2,
+        '-o', color='orange', label='Sweep'
+    )
+
+    # Labels and titles
+    for a in ax:
+        a.set_xlabel('I (ADC Units)')
+        a.set_ylabel('Q (ADC Units)')
+        a.set_title('IQ scatter plots')
+        a.legend()
+        a.set_aspect('equal', adjustable='box')
+
+    # Colorbars
+    cbar1 = fig.colorbar(sc1, ax=ax[0])
+    cbar1.set_label('Timestream progression')
+
+    cbar2 = fig.colorbar(sc2, ax=ax[1])
+    cbar2.set_label('Timestream progression')
+
+    plt.tight_layout()
     plt.show()
+
     
 
 def plot_histogram(
