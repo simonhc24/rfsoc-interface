@@ -76,7 +76,7 @@ if __name__ == '__main__':
     plot_beammap = PlotBeamMap()
 
     pipeline = Pipeline([
-        cosmic_ray_removal,
+        #cosmic_ray_removal,
         #noise_removal_offres,
         #noise_removal_onres,
         #noise_removal,
@@ -94,8 +94,8 @@ if __name__ == '__main__':
     ])
 
 
-    date = '20261106'
-    setnums = np.array([ 1009])#, 1005, 1006, 1007, 1008, 1009, 1010])
+    date = '20260319'
+    setnums = np.array([ 1024])#, 1005, 1006, 1007, 1008, 1009, 1010])
 
     psd_fd_obj_list = []
 
@@ -113,31 +113,23 @@ if __name__ == '__main__':
         #psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
         #psd_fd_obj_list.append(pdata['psd/freq_diss/psd'])
 
-    onres_ind = np.asarray(pdata.onres_ind)
-    offres_ind = np.asarray(pdata.offres_ind)
+    #onres_ind = np.asarray(pdata.onres_ind)
+    #offres_ind = np.asarray(pdata.offres_ind)
 
     #psd_fd_avg = np.mean(np.array(psd_fd_obj_list), axis=0)
-    onres_ind_1 = 0
-    onres_ind_2 = -1
+    #onres_ind_1 = 5
+    #onres_ind_2 = 6
     # Find the closest off-resonance index to each on-resonance index
-    off_ind_1 = np.argmin(np.abs(offres_ind - onres_ind[onres_ind_1]))
-    off_ind_2 = np.argmin(np.abs(offres_ind - onres_ind[onres_ind_2]))
-    if off_ind_1 == off_ind_2:
-        off_ind_2 = off_ind_2+1
+    #off_ind_1 = np.argmin(np.abs(offres_ind - onres_ind[onres_ind_1]))
+    #off_ind_2 = np.argmin(np.abs(offres_ind - onres_ind[onres_ind_2]))
+    #if off_ind_1 == off_ind_2:
+    #    off_ind_2 = off_ind_2+1
 
     off_ind_1 = offres_ind[off_ind_1]
     off_ind_2 = offres_ind[off_ind_2]
     print(off_ind_1, off_ind_2)
 
-    noise_removal_two_tone(
-        pdata.data_IQ[0, off_ind_1],
-        pdata.data_IQ[1, off_ind_1], 
-        pdata.data_IQ[0, off_ind_2],
-        pdata.data_IQ[1, off_ind_2],  
-        fs=488.24,
-        lp_freq=488.24,
-        plot=True
-        )
+   
     # Clean first on-resonance timestream using its nearest off-resonance
     clean_I, clean_Q = noise_removal_two_tone(
         pdata.data_IQ[0, onres_ind[onres_ind_1]],

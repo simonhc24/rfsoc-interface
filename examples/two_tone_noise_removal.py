@@ -95,7 +95,7 @@ def remove_common_noise(data, template, fs, lp_freq, nperseg=None):
 
 
 def _plot_before_after(chans_before, chans_after, names, fs, scales, nperseg,
-                       lp_freq, ylabel, ylim, freq_diss = False):
+                       lp_freq, ylabel, ylim, freq_diss = False, f0 = None):
     """Overlay before/after PSDs of two channels on a single axis."""
     fig, ax = plt.subplots(figsize=(12, 4.5))
     for chans, tag, kw in ((chans_before, 'Before', dict(alpha=0.5)),
@@ -115,6 +115,8 @@ def _plot_before_after(chans_before, chans_after, names, fs, scales, nperseg,
         ax.set_ylim(ylim)
     ax.grid(True, which='both', alpha=0.3)
     ax.legend()
+    if f0 is not None:
+        fig.suptitle(f'PSD Before and After cleaning for resonance at f={f0/1e6} MHz')
     fig.tight_layout()
     plt.show()
 
@@ -170,7 +172,7 @@ def noise_removal_two_tone_freq_diss(freq_on, diss_on, freq_off, diss_off,f0, fs
         ylabel, units = 'Noise [dB (df/f)$^2$/Hz]', ('df/f', 'dissipation / f')
 
         _plot_before_after(on, out, ('df/f', 'diss/f') if f0 else ('Freq', 'Diss'),
-                           fs, (f0, f0), nperseg, lp_freq, ylabel, ylim, freq_diss=True)
+                           fs, (f0, f0), nperseg, lp_freq, ylabel, ylim, freq_diss=True, f0=f0)
         if plot_timestreams:
             _plot_timestreams(data, clean, template, ('Freq', 'Diss'),
                               ('Freq [data units]', 'Diss [data units]'), fs, lp_freq)
