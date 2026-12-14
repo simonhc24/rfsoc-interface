@@ -172,13 +172,13 @@ def remote_lo_sweep(chan = 1, tile_name: str = 'Be260114BL_100_tones_260721', st
     chan = chan
     tile_name = tile_name
 
-    rfsoc.load_params_file(
-        1,
-        f'/data/params/params_tile_{tile_name}.h5',
-        upload_tones=False,
-        set_freq=False,
-        set_atten=False,
-    )
+    #rfsoc.load_params_file(
+    #    1,
+    #    f'/data/params/params_tile_{tile_name}.h5',
+    #    upload_tones=False,
+    #    set_freq=False,
+    #    set_atten=False,
+    #)
     sweep_file = run_lo_sweep(rfsoc, tile_name=tile_name, chan=chan, step=step, span=span, tone_shift=tone_shift, filename_suffix=filename_suffix)
     return str(sweep_file)
 
@@ -212,17 +212,17 @@ def process_noise_data(date, setnum, save_file: str, lp_filter_freq: float = 244
 
     noise_removal_offres = RemoveElectronicsNoise(
         template_selection_indices='offres',
-        lp_filt_freq = 10,
-        fspace = True
+        lp_filt_freq = 244,
+        fspace = False
     )
 
   
-    noise_removal = RemoveElectronicsNoise()
-    lp_filter = LowPassFilter(filter_freq=lp_filter_freq, datasets=datasets)
+    #noise_removal = RemoveElectronicsNoise()
+    #lp_filter = LowPassFilter(filter_freq=lp_filter_freq, datasets=datasets)
     hp_filter = HighPassFilter(filter_freq=hp_filter_freq, datasets=datasets)
-    clean_tod = CleanTOD(dataset=dataset)
+    #clean_tod = CleanTOD(dataset=dataset)
 
-    pipeline = Pipeline([
+    pipeline = Pipeline([hp_filter
     ])
     pdata = pipeline.from_tod(date, setnum, downsampling_factor=ds_factor, use_pps = False)
 
@@ -230,21 +230,15 @@ def process_noise_data(date, setnum, save_file: str, lp_filter_freq: float = 244
 
 
 
-def remote_data_collection(chan = 1, tile_name: str = 'Be260114BL_100_tones_260721', duration: int = 100, process_data: bool = False):
+def remote_data_collection(chan = 1, tile_name: str = 'Be260114BL_100_tones_260721', duration: int = 100, process_data: bool = False, rf_in = 15, rf_out = 15):
     settings = Settings()
     settings.load_settings()
 
     rfsoc = RFSOCWrapper(settings['rfsocs'][0])
     chan = chan
     tile_name = tile_name
-
-    rfsoc.load_params_file(
-        1,
-        f'/data/params/params_tile_{tile_name}.h5',
-        upload_tones=False,
-        set_freq=False,
-        set_atten=False,
-    )
+    rfsoc.set_rfin(chan, rf_in)
+    rfsoc.set_rfout(chan, rf_out)
     save_file = run_noise_data_collection(rfsoc, tile_name=tile_name, chan=chan, duration=duration, process_data=process_data)
     return str(save_file)
 

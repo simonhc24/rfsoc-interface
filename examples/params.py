@@ -100,27 +100,34 @@ if __name__ == '__main__':
 
 
 
-    f_center = 7.00e8
-    exp = np.linspace(0, 50, 1)
+    f_center = 5e8
+    #exp = np.linspace(0, 50, 1)
 
-    onres_tones = np.linspace(500, 900, 100)*1e6
+    #onres_tones = np.linspace(500, 900, 100)*1e6
+
+    onres_tones = np.array([260.2, 273.53, 282.40, 286.35, 300.41, 312.82, 316.58, 320.25, 327.58, 
+                                337.20, 340.30, 357.01, 358.88, 413.07,429.07, 449.21, 507.82, 645.2, 654.8, 672.52, 703.38])*1e6
+
     bb_freqs_onres = onres_tones-f_center
     new_params = RFSoCParameters.new_file(
-        'NoiseMeasurementToneList20261130',len(onres_tones), f_center=f_center
+        'FTS_Be260114TrMHzTonelist',len(onres_tones), f_center=f_center
     )
 
     new_params.baseband_freqs[:] = bb_freqs_onres
     new_params.rfin  = 15
-    new_params.rfout = 15 
+    new_params.rfout = 15
 
     #new_params.offres_ind = offres_ind
     #new_params.close()
-    #new_params.add_off_resonance_tones_greedy(
-    #    new_tile_name='FTS_Be260114TrMHzTonelist-10tones',
-    #    n_offres=10 - len(bb_freqs_onres),
-    #    f_min=onres_tones[0],
-    #    f_max=onres_tones[-1],
-    #    q=1/1000.,
-    #    delta_offres_min=0.5e6,
-    #    tone_powers_frac = np.ones(10, dtype=np.float64)
-    #)
+
+    tone_powers = np.ones(100)*0.5
+    
+    new_params.add_off_resonance_tones_greedy(
+        new_tile_name='FTS_Be260114TrMHzTonelist-100tones_adj_powers',
+        n_offres=100 - len(bb_freqs_onres),
+        f_min=onres_tones[0],
+        f_max=onres_tones[-1],
+        q=1/100000.,
+        delta_offres_min=0.1e6,
+        tone_powers_frac = tone_powers
+    )
